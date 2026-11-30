@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import getAuthUser from "../../utils/getAuthUser";
 import sendResponse from "../../utils/sendResponse";
 import { EventService } from "./event.service";
-import { CreateEventInput, GetEventsQuery } from "./event.validation";
+import { CreateEventInput, GetEventsQuery, UpdateEventInput } from "./event.validation";
 
 const createEvent = async (req: Request, res: Response): Promise<void> => {
   const user = getAuthUser(req);
@@ -36,8 +36,36 @@ const getEventById = async (req: Request, res: Response): Promise<void> => {
   });
 };
 
+const updateEvent = async (req: Request, res: Response): Promise<void> => {
+  const user = getAuthUser(req);
+  const event = await EventService.updateEvent(
+    Number(req.params.id),
+    req.body as UpdateEventInput,
+    user,
+  );
+
+  sendResponse(res, {
+    statusCode: 200,
+    message: "Event updated successfully",
+    data: event,
+  });
+};
+
+const deleteEvent = async (req: Request, res: Response): Promise<void> => {
+  const user = getAuthUser(req);
+  await EventService.deleteEvent(Number(req.params.id), user);
+
+  sendResponse(res, {
+    statusCode: 200,
+    message: "Event deleted successfully",
+    data: null,
+  });
+};
+
 export const EventController = {
   createEvent,
   getAllEvents,
   getEventById,
+  updateEvent,
+  deleteEvent,
 };

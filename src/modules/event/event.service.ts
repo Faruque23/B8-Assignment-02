@@ -1,7 +1,21 @@
+import { PoolClient } from "pg";
 import pool from "../../config/db";
 import AppError from "../../utils/AppError";
+import withTransaction from "../../utils/withTransaction";
+import { JwtUserPayload } from "../auth/auth.interface";
 import { Event, EventWithOrganizer } from "./event.interface";
-import { CreateEventInput } from "./event.validation";
+import { CreateEventInput, UpdateEventInput } from "./event.validation";
+
+// Columns a client may change; the SET clause is built only from these names
+const UPDATABLE_COLUMNS = [
+  "title",
+  "description",
+  "category",
+  "date",
+  "location",
+  "total_seats",
+  "price",
+] as const;
 
 export const EVENT_COLUMNS = `id, title, description, category, date, location,
   total_seats, available_seats, price, organizer_id, created_at, updated_at`;
@@ -85,8 +99,106 @@ const getEventById = async (id: number): Promise<EventWithOrganizer> => {
   };
 };
 
+// Locks the event row for the rest of the transaction, then applies 404 -> 403 checks
+const findOwnedEventForUpdate = async (
+  client: PoolClient,
+  eventId: number,
+  user: JwtUserPayload,
+): Promise<Event> => {
+  const result = await client.query<Event>(
+    `SELECT ${EVENT_COLUMNS} FROM events WHERE id = $1 FOR UPDATE`,
+    [eventId],
+  );
+
+  const event = result.rows[0];
+  if (!event) {
+    throw new AppError(404, "Event not found");
+  }
+
+  if (user.role !== "organizer" || event.organizer_id !== user.id) {
+    throw new AppError(403, "Forbidden: you can only modify events you organize");
+  }
+
+  return event;
+};
+
+const countSoldTickets = async (client: PoolClient, eventId: number): Promise<number> => {
+  const result = await client.query<{ sold: number }>(
+    `SELECT COALESCE(SUM(tickets_booked), 0)::int AS sold
+     FROM bookings
+     WHERE event_id = $1 AND status = 'confirmed'`,
+    [eventId],
+  );
+  return result.rows[0]?.sold ?? 0;
+};
+
+const updateEvent = async (
+  eventId: number,
+  payload: UpdateEventInput,
+  user: JwtUserPayload,
+): Promise<Event> =>
+  withTransaction(async (client) => {
+    await findOwnedEventForUpdate(client, eventId, user);
+
+    const setClauses: string[] = [];
+    const values: unknown[] = [];
+
+    for (const column of UPDATABLE_COLUMNS) {
+      const value = payload[column];
+      if (value !== undefined) {
+        values.push(value);
+        setClauses.push(`${column} = $${values.length}`);
+      }
+    }
+
+    // Seat adjustment: available = new total - confirmed tickets already sold
+    if (payload.total_seats !== undefined) {
+      const sold = await countSoldTickets(client, eventId);
+      const newAvailable = payload.total_seats - sold;
+
+      if (newAvailable < 0) {
+        throw new AppError(
+          400,
+          `Total seats cannot be lower than the ${sold} ticket(s) already sold for this event`,
+        );
+      }
+
+      values.push(newAvailable);
+      setClauses.push(`available_seats = $${values.length}`);
+    }
+
+    values.push(eventId);
+    const result = await client.query<Event>(
+      `UPDATE events
+       SET ${setClauses.join(", ")}, updated_at = NOW()
+       WHERE id = $${values.length}
+       RETURNING ${EVENT_COLUMNS}`,
+      values,
+    );
+
+    return result.rows[0] as Event;
+  });
+
+const deleteEvent = async (eventId: number, user: JwtUserPayload): Promise<void> =>
+  withTransaction(async (client) => {
+    await findOwnedEventForUpdate(client, eventId, user);
+
+    const confirmed = await client.query(
+      `SELECT 1 FROM bookings WHERE event_id = $1 AND status = 'confirmed' LIMIT 1`,
+      [eventId],
+    );
+    if ((confirmed.rowCount ?? 0) > 0) {
+      throw new AppError(400, "Cannot delete an event that has confirmed bookings");
+    }
+
+    // Remaining cancelled bookings are removed by ON DELETE CASCADE
+    await client.query("DELETE FROM events WHERE id = $1", [eventId]);
+  });
+
 export const EventService = {
   createEvent,
   getAllEvents,
   getEventById,
+  updateEvent,
+  deleteEvent,
 };

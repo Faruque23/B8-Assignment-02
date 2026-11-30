@@ -47,6 +47,13 @@ export const createEventSchema = z.object({
   price,
 });
 
+// Every field optional, but at least one updatable field must be present
+export const updateEventSchema = createEventSchema
+  .partial()
+  .refine((data) => Object.values(data).some((value) => value !== undefined), {
+    message: "At least one field must be provided to update",
+  });
+
 export const getEventsQuerySchema = z.object({
   search: z
     .string()
@@ -56,4 +63,5 @@ export const getEventsQuerySchema = z.object({
 });
 
 export type CreateEventInput = z.infer<typeof createEventSchema>;
+export type UpdateEventInput = z.infer<typeof updateEventSchema>;
 export type GetEventsQuery = z.infer<typeof getEventsQuerySchema>;
