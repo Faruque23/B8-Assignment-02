@@ -1,7 +1,18 @@
 import app from "./app";
+import config from "./config/env";
+import { testDatabaseConnection } from "./config/db";
 
-const PORT = Number(process.env.PORT) || 5000;
+const startServer = async (): Promise<void> => {
+  try {
+    await testDatabaseConnection();
 
-app.listen(PORT, () => {
-  console.log(`EventHive server running on port ${PORT}`);
-});
+    app.listen(config.port, () => {
+      console.log(`EventHive server running on port ${config.port}`);
+    });
+  } catch (error) {
+    console.error("Failed to start server:", (error as Error).message);
+    process.exit(1);
+  }
+};
+
+startServer();
