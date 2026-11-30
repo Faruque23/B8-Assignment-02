@@ -1,7 +1,8 @@
+import pool from "../../config/db";
 import AppError from "../../utils/AppError";
 import withTransaction from "../../utils/withTransaction";
 import { JwtUserPayload } from "../auth/auth.interface";
-import { Booking } from "./booking.interface";
+import { Booking, BookingStatus, UserBooking } from "./booking.interface";
 import { CreateBookingInput } from "./booking.validation";
 
 export const BOOKING_COLUMNS = `id, event_id, attendee_id, tickets_booked, total_price,
@@ -65,6 +66,99 @@ const createBooking = async (payload: CreateBookingInput, user: JwtUserPayload):
     return bookingResult.rows[0] as Booking;
   });
 
+interface UserBookingRow {
+  id: number;
+  tickets_booked: number;
+  total_price: string;
+  status: BookingStatus;
+  created_at: Date;
+  event_id: number;
+  event_title: string;
+  event_date: Date;
+  event_location: string;
+}
+
+const getMyBookings = async (userId: number): Promise<UserBooking[]> => {
+  const result = await pool.query<UserBookingRow>(
+    `SELECT b.id, b.tickets_booked, b.total_price, b.status, b.created_at,
+            e.id AS event_id, e.title AS event_title,
+            e.date AS event_date, e.location AS event_location
+     FROM bookings b
+     JOIN events e ON e.id = b.event_id
+     WHERE b.attendee_id = $1
+     ORDER BY b.created_at DESC, b.id DESC`,
+    [userId],
+  );
+
+  return result.rows.map((row) => ({
+    id: row.id,
+    event: {
+      id: row.event_id,
+      title: row.event_title,
+      date: row.event_date,
+      location: row.event_location,
+    },
+    tickets_booked: row.tickets_booked,
+    total_price: row.total_price,
+    status: row.status,
+    created_at: row.created_at,
+  }));
+};
+
+const cancelBooking = async (bookingId: number, user: JwtUserPayload): Promise<Booking> =>
+  withTransaction(async (client) => {
+    // 1. Booking must exist (404) and belong to the caller (403)
+    const bookingResult = await client.query<Booking>(
+      `SELECT ${BOOKING_COLUMNS} FROM bookings WHERE id = $1 FOR UPDATE`,
+      [bookingId],
+    );
+    const booking = bookingResult.rows[0];
+    if (!booking) {
+      throw new AppError(404, "Booking not found");
+    }
+    if (booking.attendee_id !== user.id) {
+      throw new AppError(403, "Forbidden: you can only cancel your own bookings");
+    }
+
+    // 2. Cannot cancel twice
+    if (booking.status === "cancelled") {
+      throw new AppError(409, "Booking is already cancelled");
+    }
+
+    // 3. Cannot cancel once the event has started
+    const eventResult = await client.query<{ date: Date }>(
+      "SELECT date FROM events WHERE id = $1 FOR UPDATE",
+      [booking.event_id],
+    );
+    const event = eventResult.rows[0];
+    if (!event) {
+      throw new AppError(404, "Event not found");
+    }
+    if (new Date(event.date).getTime() <= Date.now()) {
+      throw new AppError(400, "Cannot cancel a booking after the event has started");
+    }
+
+    // 4. Mark cancelled and give the seats back
+    const updated = await client.query<Booking>(
+      `UPDATE bookings
+       SET status = 'cancelled', updated_at = NOW()
+       WHERE id = $1
+       RETURNING ${BOOKING_COLUMNS}`,
+      [bookingId],
+    );
+
+    await client.query(
+      `UPDATE events
+       SET available_seats = available_seats + $1, updated_at = NOW()
+       WHERE id = $2`,
+      [booking.tickets_booked, booking.event_id],
+    );
+
+    return updated.rows[0] as Booking;
+  });
+
 export const BookingService = {
   createBooking,
+  getMyBookings,
+  cancelBooking,
 };

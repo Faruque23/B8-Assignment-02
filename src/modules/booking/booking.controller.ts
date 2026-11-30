@@ -15,6 +15,30 @@ const createBooking = async (req: Request, res: Response): Promise<void> => {
   });
 };
 
+const getMyBookings = async (req: Request, res: Response): Promise<void> => {
+  const user = getAuthUser(req);
+  const bookings = await BookingService.getMyBookings(user.id);
+
+  sendResponse(res, {
+    statusCode: 200,
+    message: "Bookings retrieved successfully",
+    data: bookings,
+  });
+};
+
+const cancelBooking = async (req: Request, res: Response): Promise<void> => {
+  const user = getAuthUser(req);
+  const booking = await BookingService.cancelBooking(Number(req.params.id), user);
+
+  sendResponse(res, {
+    statusCode: 200,
+    message: "Booking cancelled successfully",
+    data: booking,
+  });
+};
+
 export const BookingController = {
   createBooking,
+  getMyBookings,
+  cancelBooking,
 };

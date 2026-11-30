@@ -10,3 +10,18 @@ export interface Booking {
   created_at: Date;
   updated_at: Date;
 }
+
+// Shape of each item in GET /bookings
+export interface UserBooking {
+  id: number;
+  event: {
+    id: number;
+    title: string;
+    date: Date;
+    location: string;
+  };
+  tickets_booked: number;
+  total_price: string;
+  status: BookingStatus;
+  created_at: Date;
+}
