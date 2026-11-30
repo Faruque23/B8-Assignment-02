@@ -1,6 +1,7 @@
 import express, { Application, Request, Response } from "express";
 import cors from "cors";
 import { globalErrorHandler, notFoundHandler } from "./middleware/error.middleware";
+import router from "./routes";
 
 const app: Application = express();
 
@@ -14,7 +15,7 @@ app.get("/", (_req: Request, res: Response) => {
   });
 });
 
-// Module routes are mounted here in later parts
+app.use("/api/v1", router);
 
 app.use(notFoundHandler);
 app.use(globalErrorHandler);
