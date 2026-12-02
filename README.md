@@ -4,9 +4,9 @@ A backend for managing community events and ticket bookings. Organizers create a
 
 | | Link |
 | :--- | :--- |
-| **Live API** | `https://YOUR-SERVICE.onrender.com` *(replace after deployment)* |
+| **Live API** | https://b8-assignment-02.vercel.app |
 | **GitHub repository** | https://github.com/Faruque23/B8-Assignment-02 |
-| **Interview video** | `https://drive.google.com/...` *(replace after uploading)* |
+| **Interview video** | 
 
 ---
 
@@ -38,9 +38,10 @@ A backend for managing community events and ticket bookings. Organizers create a
 Each feature module follows `route → controller → service`. SQL lives in the service layer.
 
 ```text
+api/index.js                    # Vercel serverless entry (loads the built app)
 src/
 ├── app.ts                      # Express app, middleware and route mounting
-├── server.ts                   # Checks the database connection, then starts the server
+├── server.ts                   # Starts the server locally and exports the app for Vercel
 ├── config/
 │   ├── env.ts                  # Loads and validates environment variables
 │   └── db.ts                   # PostgreSQL connection pool
@@ -568,12 +569,16 @@ Stack traces and raw SQL errors are never sent to the client.
 
 ## Deployment
 
-The API is deployed on **Render**, and the database is hosted on **Supabase**.
+The API is deployed on **Vercel** as a serverless function, and the database is hosted on **Supabase**.
 
-| Render setting | Value |
+- Live URL: https://b8-assignment-02.vercel.app
+- Base URL for the API: `https://b8-assignment-02.vercel.app/api/v1`
+
+| Vercel setting | Value |
 | :--- | :--- |
-| Build command | `npm install --include=dev && npm run build` |
-| Start command | `npm start` |
+| Framework preset | Other |
+| Build command | `npm run build` (set in `vercel.json`) |
+| Entry point | `api/index.js`, which loads the compiled app from `dist/server.js` |
 | Environment variables | `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN` |
 
-Render sets `PORT` automatically. Run `npm run db:migrate` once against the production database before the first deploy.
+`vercel.json` sends every request to `api/index.js`. Every push to `main` redeploys automatically. Run `npm run db:migrate` once against the production database before the first deploy.
