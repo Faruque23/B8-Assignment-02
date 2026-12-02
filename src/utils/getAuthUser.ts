@@ -1,3 +1,4 @@
+/// <reference path="../types/express.d.ts" />
 import { Request } from "express";
 import AppError from "./AppError";
 import { JwtUserPayload } from "../modules/auth/auth.interface";

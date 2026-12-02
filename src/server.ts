@@ -15,4 +15,10 @@ const startServer = async (): Promise<void> => {
   }
 };
 
-startServer();
+// On Vercel the app runs as a serverless function (see api/index.js),
+// so we only start a long-running server locally.
+if (!process.env.VERCEL) {
+  startServer();
+}
+
+export default app;
